@@ -62,7 +62,7 @@ NDBC_STATION_PAGE: Final = "https://www.ndbc.noaa.gov/station_page.php?station={
 USER_AGENT: Final = (
     "hacs-noaa-marine-forecast "
     "(Home Assistant custom integration; "
-    "https://github.com/hlgirard/hacs-noaa-marine-forecast)"
+    "https://github.com/hlgirard/ha-noaa-marine-forecast)"
 )
 
 REQUEST_TIMEOUT: Final = 30

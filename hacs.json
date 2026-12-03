@@ -2,6 +2,7 @@
   "name": "NOAA Marine Forecast",
   "content_in_root": false,
   "render_readme": true,
+  "country": "US",
   "homeassistant": "2024.11.0",
   "zip_release": false
 }
