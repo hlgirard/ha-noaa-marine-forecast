@@ -12,6 +12,9 @@ add an entry:
 Each entry is one location (one zone, one station or one buoy). Add as many as
 you like.
 
+Combined, these entities make it possible to display a full fledged Marine Forecast panel on a Dashboard.
+
+<img width="517" height="977" alt="Screenshot 2026-12-07 at 9 21 55 AM" src="https://github.com/user-attachments/assets/15ca1581-1e0c-400a-91db-efc441aa35de" />
 
 ## Installation
 
