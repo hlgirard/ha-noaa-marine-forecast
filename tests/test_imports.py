@@ -155,7 +155,12 @@ def _install_stubs() -> None:
     )
 
     dt_util = types.ModuleType("homeassistant.util.dt")
-    dt_util.get_time_zone = lambda name: ZoneInfo(name)  # type: ignore[attr-defined]
+    dt_util.get_default_time_zone = lambda: ZoneInfo("UTC")  # type: ignore[attr-defined]
+
+    async def async_get_time_zone(name):
+        return ZoneInfo(name)
+
+    dt_util.async_get_time_zone = async_get_time_zone  # type: ignore[attr-defined]
     sys.modules["homeassistant.util.dt"] = dt_util
     sys.modules["homeassistant.util"].dt = dt_util  # type: ignore[attr-defined]
 

@@ -49,6 +49,7 @@ from custom_components.noaa_marine_forecast.coordinator import (  # noqa: E402
     MarineZoneData,
 )
 from custom_components.noaa_marine_forecast.parser import (  # noqa: E402
+    office_timezone_names,
     parse_forecast,
     select_now_next,
 )
@@ -96,7 +97,8 @@ def auto_enable_custom_integrations(enable_custom_integrations):
 @pytest.fixture
 def product():
     """A parsed coastal waters forecast for ANZ230."""
-    return parse_forecast(_PRODUCTS.ANZ230_PRODUCT, ZONE)
+    timezones = {name: ZoneInfo(name) for name in office_timezone_names()}
+    return parse_forecast(_PRODUCTS.ANZ230_PRODUCT, ZONE, timezones)
 
 
 def cap_alert(

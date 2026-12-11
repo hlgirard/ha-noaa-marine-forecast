@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, tzinfo
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
@@ -26,11 +26,31 @@ from .const import (
     DOMAIN,
     MIN_SCAN_INTERVAL_MINUTES,
 )
-from .parser import ForecastPeriod, ForecastProduct, parse_forecast, select_now_next
+from .parser import (
+    ForecastPeriod,
+    ForecastProduct,
+    office_timezone_names,
+    parse_forecast,
+    select_now_next,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
 UTC = timezone.utc
+
+
+async def async_get_office_timezones(hass: HomeAssistant) -> dict[str, tzinfo]:
+    """Load the forecast office time zones without blocking the event loop.
+
+    Home Assistant caches the zones, so only the first call reads the tz
+    database (in an executor job); later calls return immediately.
+    """
+    zones: dict[str, tzinfo] = {}
+    for name in office_timezone_names():
+        zone = await dt_util.async_get_time_zone(name)
+        if zone is not None:
+            zones[name] = zone
+    return zones
 
 
 @dataclass(frozen=True)
@@ -91,7 +111,9 @@ class MarineForecastCoordinator(DataUpdateCoordinator[MarineZoneData]):
                 f"Error fetching forecast for {zone_id}: {err}"
             ) from err
 
-        product = parse_forecast(forecast_text, zone_id)
+        product = parse_forecast(
+            forecast_text, zone_id, await async_get_office_timezones(self.hass)
+        )
         if not product.periods:
             _LOGGER.warning(
                 "No forecast periods parsed for %s; raw header: %s",
@@ -122,7 +144,7 @@ class MarineForecastCoordinator(DataUpdateCoordinator[MarineZoneData]):
         now_period, next_period, method = select_now_next(
             product,
             fetched_at,
-            dt_util.get_time_zone(self.hass.config.time_zone),
+            dt_util.get_default_time_zone(),
         )
         return MarineZoneData(
             zone_id=zone_id,
