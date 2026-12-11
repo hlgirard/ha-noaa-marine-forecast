@@ -10,19 +10,22 @@ from custom_components.noaa_marine_forecast.parser import (
     PART_DAY,
     PART_NIGHT,
     format_hazard_title,
+    office_timezone_names,
     parse_forecast,
     select_now_next,
 )
 from tests.fixtures import ANZ230_PRODUCT, EVENING_PRODUCT, GMZ130_PRODUCT
 
 EASTERN = ZoneInfo("America/New_York")
+#: The office zones, loaded up front as the integration does off the loop.
+TIMEZONES = {name: ZoneInfo(name) for name in office_timezone_names()}
 
 
 class TestProductMetadata(unittest.TestCase):
     """Header and metadata parsing."""
 
     def setUp(self) -> None:
-        self.product = parse_forecast(ANZ230_PRODUCT, "ANZ230")
+        self.product = parse_forecast(ANZ230_PRODUCT, "ANZ230", TIMEZONES)
 
     def test_wmo_and_awips(self) -> None:
         self.assertEqual(self.product.wmo_id, "FZUS51")
@@ -97,7 +100,7 @@ class TestPeriods(unittest.TestCase):
     """Period normalization."""
 
     def setUp(self) -> None:
-        self.product = parse_forecast(ANZ230_PRODUCT, "ANZ230")
+        self.product = parse_forecast(ANZ230_PRODUCT, "ANZ230", TIMEZONES)
 
     def test_period_count_and_labels(self) -> None:
         labels = [period.source_label for period in self.product.periods]
@@ -183,7 +186,7 @@ class TestNowNextSelection(unittest.TestCase):
     """Now/Next selection across products and times of day."""
 
     def test_afternoon_product_selects_this_afternoon(self) -> None:
-        product = parse_forecast(ANZ230_PRODUCT, "ANZ230")
+        product = parse_forecast(ANZ230_PRODUCT, "ANZ230", TIMEZONES)
         moment = datetime(2026, 9, 25, 14, 0, tzinfo=EASTERN)
         now, nxt, method = select_now_next(product, moment)
         assert now is not None
@@ -193,7 +196,7 @@ class TestNowNextSelection(unittest.TestCase):
         self.assertEqual(method, "current_window")
 
     def test_evening_product_selects_tonight(self) -> None:
-        product = parse_forecast(EVENING_PRODUCT, "ANZ230")
+        product = parse_forecast(EVENING_PRODUCT, "ANZ230", TIMEZONES)
         moment = datetime(2026, 9, 25, 21, 0, tzinfo=EASTERN)
         now, nxt, method = select_now_next(product, moment)
         assert now is not None
@@ -203,13 +206,13 @@ class TestNowNextSelection(unittest.TestCase):
         self.assertEqual(method, "current_window")
 
     def test_no_this_afternoon_in_evening_product(self) -> None:
-        product = parse_forecast(EVENING_PRODUCT, "ANZ230")
+        product = parse_forecast(EVENING_PRODUCT, "ANZ230", TIMEZONES)
         labels = [p.source_label for p in product.periods]
         self.assertNotIn("THIS AFTERNOON", labels)
         self.assertEqual(labels[0], "TONIGHT")
 
     def test_morning_selects_today(self) -> None:
-        product = parse_forecast(GMZ130_PRODUCT, "GMZ130")
+        product = parse_forecast(GMZ130_PRODUCT, "GMZ130", TIMEZONES)
         central = ZoneInfo("America/Chicago")
         moment = datetime(2026, 9, 25, 8, 0, tzinfo=central)
         now, nxt, _ = select_now_next(product, moment)
@@ -218,7 +221,7 @@ class TestNowNextSelection(unittest.TestCase):
         self.assertEqual(nxt.source_label, "TONIGHT")
 
     def test_moment_after_last_period_uses_last_available(self) -> None:
-        product = parse_forecast(ANZ230_PRODUCT, "ANZ230")
+        product = parse_forecast(ANZ230_PRODUCT, "ANZ230", TIMEZONES)
         moment = datetime(2026, 10, 20, 12, 0, tzinfo=EASTERN)
         now, nxt, method = select_now_next(product, moment)
         assert now is not None
@@ -227,7 +230,7 @@ class TestNowNextSelection(unittest.TestCase):
         self.assertEqual(method, "last_available")
 
     def test_moment_before_first_period_uses_upcoming(self) -> None:
-        product = parse_forecast(ANZ230_PRODUCT, "ANZ230")
+        product = parse_forecast(ANZ230_PRODUCT, "ANZ230", TIMEZONES)
         moment = datetime(2026, 9, 20, 12, 0, tzinfo=EASTERN)
         now, _, method = select_now_next(product, moment)
         assert now is not None
@@ -235,7 +238,7 @@ class TestNowNextSelection(unittest.TestCase):
         self.assertEqual(method, "upcoming")
 
     def test_no_periods_returns_none(self) -> None:
-        product = parse_forecast("nothing useful here\n", "ANZ230")
+        product = parse_forecast("nothing useful here\n", "ANZ230", TIMEZONES)
         now, nxt, method = select_now_next(
             product, datetime(2026, 9, 25, 12, tzinfo=EASTERN)
         )
@@ -281,7 +284,7 @@ class TestThroughRanges(unittest.TestCase):
     """Composite ``THROUGH`` labels span the whole range, with no gaps."""
 
     def setUp(self) -> None:
-        self.product = parse_forecast(THROUGH_PRODUCT, "ANZ230")
+        self.product = parse_forecast(THROUGH_PRODUCT, "ANZ230", TIMEZONES)
 
     def test_composite_gets_end_date(self) -> None:
         by_label = {p.source_label: p for p in self.product.periods}
@@ -334,7 +337,7 @@ class TestGroupedProduct(unittest.TestCase):
     """Products covering several zones."""
 
     def setUp(self) -> None:
-        self.product = parse_forecast(GMZ130_PRODUCT, "GMZ130")
+        self.product = parse_forecast(GMZ130_PRODUCT, "GMZ130", TIMEZONES)
 
     def test_all_zone_ids_expanded(self) -> None:
         self.assertEqual(self.product.zones, ("GMZ130", "GMZ132", "GMZ135"))
@@ -348,7 +351,7 @@ class TestGroupedProduct(unittest.TestCase):
         )
 
     def test_zone_name_lookup(self) -> None:
-        product = parse_forecast(GMZ130_PRODUCT, "GMZ135")
+        product = parse_forecast(GMZ130_PRODUCT, "GMZ135", TIMEZONES)
         self.assertEqual(
             product.zone_name(),
             "Laguna Madre from 5 nm north of Port Mansfield to Baffin Bay TX",
@@ -366,12 +369,12 @@ class TestRobustness(unittest.TestCase):
     """Malformed or unusual input."""
 
     def test_empty_input(self) -> None:
-        product = parse_forecast("", "ANZ230")
+        product = parse_forecast("", "ANZ230", TIMEZONES)
         self.assertEqual(product.periods, ())
         self.assertTrue(product.parse_errors)
 
     def test_missing_zone_block_reports_error(self) -> None:
-        product = parse_forecast("FZUS51 KBOX 251404\n", "ANZ230")
+        product = parse_forecast("FZUS51 KBOX 251404\n", "ANZ230", TIMEZONES)
         self.assertTrue(
             any("zone group" in error for error in product.parse_errors)
         )
@@ -392,7 +395,7 @@ class TestRobustness(unittest.TestCase):
             "\n"
             "$$\n"
         )
-        product = parse_forecast(text, "ANZ230")
+        product = parse_forecast(text, "ANZ230", TIMEZONES)
         self.assertEqual(product.wmo_id, "FZUS51")
         self.assertIsNone(product.awips_id)
         self.assertEqual(len(product.periods), 1)
@@ -417,7 +420,7 @@ class TestRobustness(unittest.TestCase):
             "\n"
             "$$\n"
         )
-        product = parse_forecast(text, "ANZ230")
+        product = parse_forecast(text, "ANZ230", TIMEZONES)
         by_label = {p.source_label: p for p in product.periods}
         self.assertEqual(by_label["TODAY"].period_date, date(2026, 9, 25))
         self.assertEqual(by_label["TOMORROW"].period_date, date(2026, 9, 26))
@@ -425,6 +428,40 @@ class TestRobustness(unittest.TestCase):
             by_label["TOMORROW NIGHT"].period_date, date(2026, 9, 26)
         )
         self.assertEqual(by_label["TOMORROW NIGHT"].part, PART_NIGHT)
+
+
+class TestTimezoneHandling(unittest.TestCase):
+    """The parser only uses zones it is given and never loads its own."""
+
+    def test_without_timezones_falls_back_to_utc(self) -> None:
+        product = parse_forecast(ANZ230_PRODUCT, "ANZ230")
+        self.assertIsNone(product.timezone)
+        self.assertEqual(product.tz_abbreviation, "EDT")
+        self.assertEqual(
+            product.issued, datetime(2026, 9, 25, 10, 3, tzinfo=timezone.utc)
+        )
+        self.assertTrue(product.periods)
+
+    def test_unknown_abbreviation_falls_back_to_utc(self) -> None:
+        text = ANZ230_PRODUCT.replace("AM EDT", "AM XYZ")
+        product = parse_forecast(text, "ANZ230", TIMEZONES)
+        self.assertEqual(product.tz_abbreviation, "XYZ")
+        self.assertIsNone(product.timezone)
+        assert product.issued is not None
+        self.assertEqual(product.issued.tzinfo, timezone.utc)
+
+    def test_select_now_next_uses_fallback_without_office_zone(self) -> None:
+        product = parse_forecast(ANZ230_PRODUCT, "ANZ230")
+        moment = datetime(2026, 9, 25, 18, 0, tzinfo=timezone.utc)  # 2 PM EDT
+        now, _, method = select_now_next(product, moment, EASTERN)
+        assert now is not None
+        self.assertEqual(now.source_label, "THIS AFTERNOON")
+        self.assertEqual(method, "current_window")
+
+    def test_parser_does_not_import_zoneinfo(self) -> None:
+        from custom_components.noaa_marine_forecast import parser
+
+        self.assertNotIn("ZoneInfo", vars(parser))
 
 
 if __name__ == "__main__":

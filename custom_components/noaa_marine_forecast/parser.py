@@ -1,7 +1,10 @@
 """Parser for NOAA coastal waters forecast text products.
 
 The parser is pure Python (no Home Assistant imports) so that it can be unit
-tested against captured NOAA products.
+tested against captured NOAA products. It never loads time zones itself:
+loading a ``ZoneInfo`` reads the tz database from disk, which must not happen
+on the event loop. Callers resolve the zones up front and pass them in as a
+mapping of NWS abbreviation to ``tzinfo`` (see :func:`office_timezone_names`).
 
 Layout of a typical product::
 
@@ -38,9 +41,9 @@ Layout of a typical product::
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta, timezone, tzinfo
-from zoneinfo import ZoneInfo
 
 from .const import (
     AFTERNOON_PERIOD_START,
@@ -56,11 +59,29 @@ from .const import (
 __all__ = [
     "ForecastPeriod",
     "ForecastProduct",
+    "office_timezone_names",
     "parse_forecast",
     "select_now_next",
 ]
 
 UTC = timezone.utc
+
+
+def office_timezone_names() -> frozenset[str]:
+    """Return the IANA zone names the parser may need, to preload them."""
+    return frozenset(TZ_ABBREVIATIONS.values())
+
+
+def _resolve_timezone(
+    abbreviation: str | None, timezones: Mapping[str, tzinfo] | None
+) -> tzinfo | None:
+    """Return the preloaded zone for an NWS abbreviation, if available."""
+    if not abbreviation or not timezones:
+        return None
+    iana = TZ_ABBREVIATIONS.get(abbreviation)
+    if iana is None:
+        return None
+    return timezones.get(iana)
 
 EXPIRES_RE = re.compile(r"^Expires:\s*(?P<stamp>\d{12})")
 WMO_RE = re.compile(
@@ -186,24 +207,14 @@ class ForecastProduct:
     issued: datetime | None = None
     expires: datetime | None = None
     tz_abbreviation: str | None = None
+    #: Timezone of the issuing office, resolved from ``tz_abbreviation``
+    #: through the zones handed to :func:`parse_forecast`.
+    timezone: tzinfo | None = None
     area_description: str | None = None
     hazard_summary: str | None = None
     additional_text: str | None = None
     zone_id: str | None = None
     parse_errors: tuple[str, ...] = field(default=())
-
-    @property
-    def timezone(self) -> tzinfo | None:
-        """Return the IANA timezone of the issuing office, when known."""
-        if not self.tz_abbreviation:
-            return None
-        iana = TZ_ABBREVIATIONS.get(self.tz_abbreviation)
-        if iana is None:
-            return None
-        try:
-            return ZoneInfo(iana)
-        except Exception:  # pragma: no cover - defensive
-            return None
 
     def zone_name(self) -> str | None:
         """Return the human readable name for the configured zone."""
@@ -284,8 +295,14 @@ def _parse_clock(clock: str) -> tuple[int, int] | None:
         return None
 
 
-def _parse_issue_line(line: str) -> tuple[datetime, str] | None:
-    """Parse a ``1003 AM EDT Fri Sep 25 2026`` line."""
+def _parse_issue_line(
+    line: str, timezones: Mapping[str, tzinfo] | None = None
+) -> tuple[datetime, str] | None:
+    """Parse a ``1003 AM EDT Fri Sep 25 2026`` line.
+
+    The time is localised with the zone for its abbreviation from
+    ``timezones``, falling back to UTC when the zone was not provided.
+    """
     match = ISSUE_TIME_RE.match(line.strip())
     if not match:
         return None
@@ -309,8 +326,8 @@ def _parse_issue_line(line: str) -> tuple[datetime, str] | None:
     except ValueError:
         return None
     tz_abbrev = parts["tz"].upper()
-    tzinfo = ZoneInfo(TZ_ABBREVIATIONS.get(tz_abbrev, "UTC"))
-    return naive.replace(tzinfo=tzinfo), tz_abbrev
+    zone = _resolve_timezone(tz_abbrev, timezones) or UTC
+    return naive.replace(tzinfo=zone), tz_abbrev
 
 
 def _zone_id_list(raw: str) -> tuple[str, ...]:
@@ -551,9 +568,17 @@ def _title_word(word: str, is_first: bool) -> str:
 
 
 def parse_forecast(
-    raw_text: str, zone_id: str | None = None
+    raw_text: str,
+    zone_id: str | None = None,
+    timezones: Mapping[str, tzinfo] | None = None,
 ) -> ForecastProduct:
-    """Parse NOAA coastal forecast text into a :class:`ForecastProduct`."""
+    """Parse NOAA coastal forecast text into a :class:`ForecastProduct`.
+
+    ``timezones`` maps IANA zone names (those in
+    :func:`office_timezone_names`) to already loaded ``tzinfo`` objects. It
+    is used to localise the issue time and to set
+    :attr:`ForecastProduct.timezone`; without it both fall back to UTC/None.
+    """
     lines = _clean_lines(raw_text)
     errors: list[str] = []
 
@@ -620,7 +645,7 @@ def parse_forecast(
             office_name = stripped
             index += 1
             continue
-        issue = _parse_issue_line(stripped)
+        issue = _parse_issue_line(stripped, timezones)
         if issue:
             issued_datetime, tz_abbreviation = issue
             # The explicit issue-time line is always more precise than the
@@ -762,6 +787,7 @@ def parse_forecast(
         issued=issued,
         expires=expires,
         tz_abbreviation=tz_abbreviation,
+        timezone=_resolve_timezone(tz_abbreviation, timezones),
         area_description=(area_description or "").strip() or None,
         hazard_summary=hazard_summary,
         additional_text=additional_text,
@@ -786,7 +812,7 @@ def select_now_next(
         return None, None, "no_periods"
 
     tzinfo = product.timezone or fallback_tz or timezone.utc
-    if not isinstance(tzinfo, ZoneInfo):
+    if moment.tzinfo is None:
         moment = moment.replace(tzinfo=tzinfo)
     local = moment.astimezone(tzinfo)
 

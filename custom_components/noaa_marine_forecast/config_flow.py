@@ -45,6 +45,7 @@ from .const import (
     PRODUCT_MARINE_ZONE,
 )
 from .buoy import parse_realtime
+from .coordinator import async_get_office_timezones
 from .device import entry_name
 from .parser import parse_forecast
 from .tides import parse_station_info
@@ -83,7 +84,9 @@ async def _async_validate_zone(hass, zone_id: str) -> str | None:
     except NOAAForecastError as err:
         return str(err)
 
-    product = parse_forecast(text, zone_id)
+    product = parse_forecast(
+        text, zone_id, await async_get_office_timezones(hass)
+    )
     if not product.zones:
         return (
             f"No marine zone block found for {zone_id.upper()} in "
