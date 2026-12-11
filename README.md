@@ -18,11 +18,25 @@ Combined, these entities make it possible to display a full fledged Marine Forec
 
 ## Installation
 
-### HACS
+### Marketplace (recommended)
 
-1. Add this repository as a custom repository in HACS (category: *Integration*).
-2. Install **NOAA Marine Forecast**.
+[![Open your Home Assistant instance and open this repository in the Marketplace.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=hlgirard&repository=ha-noaa-marine-forecast&category=integration)
+
+1. In Home Assistant, open the **Marketplace** and search for **NOAA Marine Forecast**.
+2. Open it and select **Download**.
 3. Restart Home Assistant.
+
+<details>
+<summary>Fallback: add it from a link</summary>
+
+If the integration doesn't show up in search, add it to the Marketplace by
+hand:
+
+1. In the **Marketplace**, click on "Add from link"
+2. Enter `https://github.com/hlgirard/ha-noaa-marine-forecast`
+3. Follow the steps above to download it and restart Home Assistant.
+
+</details>
 
 ### Manual
 
